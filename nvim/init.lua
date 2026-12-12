@@ -1,19 +1,7 @@
--- ==============================================================================
--- 1. Leader & Global Settings
--- ==============================================================================
-
--- Leader keys must be configured before any mappings or plugins are loaded so
--- that all `<leader>` and `<localleader>` bindings resolve to the right prefix.
 vim.g.mapleader = " "
-vim.g.maplocalleader = "\\"
+vim.g.loaded_netrwPlugin = 1 -- Snacks handles directory browsing.
 
--- Disable netrw early because `snacks.explorer` replaces built-in directory browsing.
-vim.g.loaded_netrw = 1
-vim.g.loaded_netrwPlugin = 1
-
--- ==============================================================================
--- 2. Editor Options
--- ==============================================================================
+-- Editor options
 
 local opt = vim.opt
 
@@ -34,8 +22,7 @@ opt.showmatch = true
 opt.expandtab = true
 opt.shiftwidth = 2
 opt.tabstop = 2
-opt.softtabstop = 2
-opt.smartindent = true
+opt.softtabstop = -1         -- Follow shiftwidth automatically
 opt.shiftround = true        -- Round indent to multiple of shiftwidth
 opt.virtualedit = "block"    -- Allow cursor to move past EOL in visual block mode
 
@@ -72,9 +59,7 @@ opt.completeopt = { "menu", "menuone", "noselect" }
 opt.shortmess:append("WcI")  -- Suppress intro screen and noisy completion messages
 opt.mouse = "a"
 
--- ==============================================================================
--- 3. Helper Utilities & Diagnostics
--- ==============================================================================
+-- Helpers and diagnostics
 
 local function map(mode, lhs, rhs, desc, opts)
   vim.keymap.set(mode, lhs, rhs, vim.tbl_extend("force", { desc = desc, silent = true }, opts or {}))
@@ -84,20 +69,18 @@ local function gh(repo)
   return "https://github.com/" .. repo
 end
 
--- Display high-signal diagnostics without cluttering inline code during typing.
 vim.diagnostic.config({
-  update_in_insert = false,
   severity_sort = true,
-  float = { border = "rounded", source = "if_many" },
+  float = { source = "if_many" },
   underline = { severity = { min = vim.diagnostic.severity.WARN } },
-  virtual_text = false,
-  virtual_lines = false,
-  jump = { float = true },
+  jump = {
+    on_jump = function(_, bufnr)
+      vim.diagnostic.open_float({ bufnr = bufnr, scope = "cursor", focus = false })
+    end,
+  },
 })
 
--- ==============================================================================
--- 4. Autocommands & User Commands
--- ==============================================================================
+-- Autocommands and user commands
 
 local general_augroup = vim.api.nvim_create_augroup("general_augroup", { clear = true })
 local lsp_augroup = vim.api.nvim_create_augroup("lsp_augroup", { clear = true })
@@ -105,7 +88,7 @@ local lsp_augroup = vim.api.nvim_create_augroup("lsp_augroup", { clear = true })
 vim.api.nvim_create_autocmd("TextYankPost", {
   group = general_augroup,
   callback = function()
-    vim.hl.on_yank({ timeout = 200 })
+    vim.hl.hl_op({ timeout = 200 })
   end,
   desc = "Highlight yanked text",
 })
@@ -137,15 +120,22 @@ vim.api.nvim_create_autocmd("FileType", {
 vim.api.nvim_create_autocmd("BufReadPost", {
   group = general_augroup,
   callback = function(args)
-    local exclude = { gitcommit = true, gitrebase = true }
     local buf = args.buf
-    if exclude[vim.bo[buf].filetype] or vim.bo[buf].buftype ~= "" then
+    if vim.api.nvim_get_current_buf() ~= buf or vim.b[buf].last_loc_restored then
       return
     end
+    local ft = vim.bo[buf].filetype
+    if ft == "" then
+      ft = vim.filetype.match({ buf = buf }) or ""
+    end
+    if ft == "gitcommit" or ft == "gitrebase" or vim.bo[buf].buftype ~= "" then
+      return
+    end
+    -- Restore before +line and picker jumps set their explicit destination.
+    vim.b[buf].last_loc_restored = true
     local mark = vim.api.nvim_buf_get_mark(buf, '"')
-    local line_count = vim.api.nvim_buf_line_count(buf)
-    if mark[1] > 0 and mark[1] <= line_count then
-      pcall(vim.api.nvim_win_set_cursor, 0, mark)
+    if mark[1] > 0 and mark[1] <= vim.api.nvim_buf_line_count(buf) then
+      vim.api.nvim_win_set_cursor(0, mark)
     end
   end,
   desc = "Restore last cursor position on file open",
@@ -183,19 +173,23 @@ vim.api.nvim_create_autocmd("VimResized", {
 
 vim.api.nvim_create_user_command("CopyFilePath", function()
   local path = vim.fn.expand("%")
+  if path == "" then
+    return
+  end
   vim.fn.setreg("+", path)
   vim.notify("Copied: " .. path)
 end, { desc = "Copy relative file path to system clipboard" })
 
 vim.api.nvim_create_user_command("CopyFileAbsPath", function()
   local path = vim.fn.expand("%:p")
+  if path == "" then
+    return
+  end
   vim.fn.setreg("+", path)
   vim.notify("Copied: " .. path)
 end, { desc = "Copy absolute file path to system clipboard" })
 
--- ==============================================================================
--- 5. Core Keymaps (Plugin-Independent)
--- ==============================================================================
+-- Core keymaps
 
 map({ "n", "x" }, "<Space>", "<Nop>", "Leader prefix")
 map("", "Q", "<Nop>", "Disable Ex mode")
@@ -205,18 +199,30 @@ map("n", "<Esc>", "<cmd>nohlsearch<cr>", "Clear search highlight")
 map({ "n", "x" }, "j", "v:count == 0 ? 'gj' : 'j'", "Down (display line)", { expr = true })
 map({ "n", "x" }, "k", "v:count == 0 ? 'gk' : 'k'", "Up (display line)", { expr = true })
 
--- Keep cursor centered during half-page scrolling and search jumps.
-map("n", "<C-d>", "<C-d>zz", "Scroll down half page and center")
-map("n", "<C-u>", "<C-u>zz", "Scroll up half page and center")
+-- Keep cursor centered during search jumps (`<C-d>`/`<C-u>` rely on `snacks.scroll`).
 map("n", "n", "nzzzv", "Next search result (centered)")
 map("n", "N", "Nzzzv", "Previous search result (centered)")
 
 -- Join lines without jumping the cursor to the end of the line.
-map("n", "J", "mzJ`z", "Join lines keeping cursor position")
+map("n", "J", function()
+  local pos = vim.api.nvim_win_get_cursor(0)
+  vim.cmd.normal({ vim.v.count1 .. "J", bang = true })
+  vim.api.nvim_win_set_cursor(0, pos)
+end, "Join lines keeping cursor position")
 
 -- Move selected lines up/down in visual mode with automatic re-indentation.
-map("x", "J", ":m '>+1<cr>gv=gv", "Move selection down")
-map("x", "K", ":m '<-2<cr>gv=gv", "Move selection up")
+map("x", "J", function()
+  if math.max(vim.fn.line("v"), vim.fn.line(".")) < vim.api.nvim_buf_line_count(0) then
+    return ":m '>+1<cr>gv=gv"
+  end
+  return "<Ignore>"
+end, "Move selection down", { expr = true })
+map("x", "K", function()
+  if math.min(vim.fn.line("v"), vim.fn.line(".")) > 1 then
+    return ":m '<-2<cr>gv=gv"
+  end
+  return "<Ignore>"
+end, "Move selection up", { expr = true })
 
 -- Keep visual selection active when indenting.
 map("x", "<", "<gv", "Indent left and reselect")
@@ -247,10 +253,10 @@ map("n", "<S-l>", "<cmd>bnext<cr>", "Next buffer")
 -- Diagnostic navigation (built-in `[d`/`]d` jumps all severities; `[e`/`]e` jumps errors only)
 map("n", "gl", vim.diagnostic.open_float, "Show line diagnostics")
 map("n", "]e", function()
-  vim.diagnostic.jump({ count = 1, severity = vim.diagnostic.severity.ERROR })
+  vim.diagnostic.jump({ count = vim.v.count1, severity = vim.diagnostic.severity.ERROR })
 end, "Next error diagnostic")
 map("n", "[e", function()
-  vim.diagnostic.jump({ count = -1, severity = vim.diagnostic.severity.ERROR })
+  vim.diagnostic.jump({ count = -vim.v.count1, severity = vim.diagnostic.severity.ERROR })
 end, "Previous error diagnostic")
 
 -- System clipboard shortcuts (keep default registers clean during normal edits)
@@ -262,17 +268,10 @@ map({ "n", "x" }, "<leader>P", '"+P', "Paste before from system clipboard")
 -- Terminal mode escape
 map("t", "<Esc><Esc>", "<C-\\><C-n>", "Exit terminal mode")
 
--- ==============================================================================
--- 6. Package Management (Neovim 0.12+ `vim.pack`)
--- ==============================================================================
-
--- Use native `vim.pack.add`. Pin `blink.cmp` to v1.* so it can fetch prebuilt
--- Rust fuzzy-matcher binaries instead of falling back to the slower Lua engine.
+-- Packages: pin blink.cmp to v1 for prebuilt Rust binaries.
 vim.pack.add({
   -- Colorschemes & Icons (recommended by Snacks for Explorer/Picker/Dashboard icons)
-  { src = gh("folke/tokyonight.nvim") },
   { src = gh("Mofiqul/adwaita.nvim") },
-  { src = gh("Mofiqul/vscode.nvim") },
   { src = gh("nvim-tree/nvim-web-devicons") },
 
   -- Core Swiss-Army Knife (Picker, Explorer, Notifier, Terminal, Scope, Zen, etc.)
@@ -280,7 +279,7 @@ vim.pack.add({
 
   -- Completion & Snippets (Native `vim.snippet` + friendly-snippets; no LuaSnip needed)
   { src = gh("rafamadriz/friendly-snippets") },
-  { src = gh("saghen/blink.cmp"), version = "v1.*" },
+  { src = gh("saghen/blink.cmp"), version = vim.version.range("1.*") },
 
   -- LSP, Formatting & Git
   { src = gh("neovim/nvim-lspconfig") },
@@ -288,57 +287,39 @@ vim.pack.add({
   { src = gh("lewis6991/gitsigns.nvim") },
 }, { confirm = false, load = true })
 
--- ==============================================================================
--- 7. Plugin Configurations
--- ==============================================================================
-
--- ------------------------------------------------------------------------------
--- 7.1 Snacks.nvim (All Recommended Built-in Sub-Plugins Enabled)
--- ------------------------------------------------------------------------------
+-- Snacks
 local Snacks = require("snacks")
 
 Snacks.setup({
-  bigfile = { enabled = true },      -- Prevent large files from freezing LSP/syntax
-  dim = { enabled = true },          -- Dim inactive scopes on demand (`<leader>uD`)
-  explorer = { enabled = true },     -- File tree explorer (replaces netrw/neo-tree)
-  gitbrowse = { enabled = true },    -- Open current file/line/commit on GitHub/GitLab
-  indent = { enabled = true },       -- Clean indent guides with current scope highlight
-  input = { enabled = true },        -- Pretty floating `vim.ui.input` (LSP rename, etc.)
-  picker = { enabled = true },       -- Fuzzy finder for files, grep, LSP, git, undo
-  quickfile = { enabled = true },    -- Render file contents before plugins finish loading
-  rename = { enabled = true },       -- LSP-integrated file rename (auto-updates imports)
-  scope = { enabled = true },        -- Scope detection, textobjects (`ii`/`ai`) & jumps (`[i`/`]i`)
-  scroll = { enabled = true },       -- Smooth scrolling animations
-  statuscolumn = { enabled = true }, -- Clean gutter layout for signs, numbers & folds
-  terminal = { enabled = true },     -- Floating/split toggleable terminal
-  words = { enabled = true },        -- Auto-highlight LSP references under cursor
-  zen = { enabled = true },          -- Distraction-free Zen mode & window zoom
+  bigfile = { enabled = true },
+  explorer = { enabled = true },
+  indent = { enabled = true },
+  input = { enabled = true },
+  picker = {
+    enabled = true,
+    win = {
+      input = {
+        keys = {
+          ["<Esc>"] = { "cancel", mode = { "n", "i" } },
+        },
+      },
+    },
+  },
+  quickfile = { enabled = true },
+  scope = { enabled = true },
+  scroll = { enabled = true },
+  statuscolumn = { enabled = true },
+  words = { enabled = true },
   notifier = {
     enabled = true,
     top_down = false,
   },
 })
 
--- Pipe LSP progress updates into Snacks.notifier with per-client token deduplication.
-local lsp_progress = {}
-
-local function format_lsp_progress(value)
-  local parts = {}
-  if value.title and value.title ~= "" then
-    table.insert(parts, value.title)
-  end
-  if value.message and value.message ~= "" then
-    table.insert(parts, value.message)
-  end
-  local msg = table.concat(parts, " ")
-  if value.percentage then
-    msg = msg ~= "" and ("%s (%s%%)"):format(msg, value.percentage) or ("%s%%"):format(value.percentage)
-  end
-  return msg ~= "" and msg or "Working"
-end
-
+local lsp_progress_titles = {}
 vim.api.nvim_create_autocmd("LspProgress", {
   group = lsp_augroup,
+  pattern = { "begin", "report", "end" },
   callback = function(args)
     local client = vim.lsp.get_client_by_id(args.data.client_id)
     if not client then
@@ -347,34 +328,30 @@ vim.api.nvim_create_autocmd("LspProgress", {
 
     local params = args.data.params
     local value = params.value
-    local id = ("lsp-progress-%s-%s"):format(client.id, tostring(params.token))
-
-    if value.kind == "end" then
-      local prev = lsp_progress[id]
-      local msg = value.message or (prev and prev.message) or value.title or "Done"
-      Snacks.notifier.notify(msg, vim.log.levels.INFO, {
-        id = id,
-        title = client.name,
-        timeout = 1500,
-      })
-      lsp_progress[id] = nil
-      return
+    local id = ("lsp-progress-%s-%s"):format(client.id, params.token)
+    local done = value.kind == "end"
+    if value.title then
+      lsp_progress_titles[id] = value.title
+    end
+    local title = lsp_progress_titles[id]
+    if done then
+      lsp_progress_titles[id] = nil
     end
 
-    local msg = format_lsp_progress(value)
-    lsp_progress[id] = { message = msg }
-    Snacks.notifier.notify(msg, vim.log.levels.INFO, {
+    local msg = value.message or ""
+    if not done and value.percentage then
+      msg = vim.trim(msg .. " " .. value.percentage .. "%")
+    end
+    Snacks.notifier.notify(msg ~= "" and msg or (done and "Done" or "Working"), vim.log.levels.INFO, {
       id = id,
-      title = client.name,
-      timeout = false,
+      title = title and (client.name .. ": " .. title) or client.name,
+      timeout = done and 1500 or 10000,
     })
   end,
   desc = "Show LSP progress in Snacks notifier",
 })
 
--- ------------------------------------------------------------------------------
--- 7.2 Git Integration (Gitsigns)
--- ------------------------------------------------------------------------------
+-- Gitsigns
 require("gitsigns").setup({
   signs = {
     add = { text = "▎" },
@@ -389,63 +366,43 @@ require("gitsigns").setup({
     local opts = { buffer = bufnr }
     map("n", "]h", function() gs.nav_hunk("next") end, "Next Git hunk", opts)
     map("n", "[h", function() gs.nav_hunk("prev") end, "Previous Git hunk", opts)
-    map({ "n", "x" }, "<leader>hs", ":Gitsigns stage_hunk<cr>", "Stage hunk", opts)
+    map({ "n", "x" }, "<leader>hs", ":Gitsigns stage_hunk<cr>", "Stage or unstage hunk", opts)
     map({ "n", "x" }, "<leader>hr", ":Gitsigns reset_hunk<cr>", "Reset hunk", opts)
     map("n", "<leader>hS", gs.stage_buffer, "Stage entire buffer", opts)
-    map("n", "<leader>hu", gs.undo_stage_hunk, "Undo stage hunk", opts)
     map("n", "<leader>hp", gs.preview_hunk_inline, "Preview hunk inline", opts)
     map("n", "<leader>hb", function() gs.blame_line({ full = true }) end, "Blame line", opts)
   end,
 })
 
--- ------------------------------------------------------------------------------
--- 7.3 Completion (Blink.cmp + Native `vim.snippet`)
--- ------------------------------------------------------------------------------
+-- Completion
 require("blink.cmp").setup({
   keymap = {
-    preset = "default",
     ["<Tab>"] = { "select_next", "snippet_forward", "fallback" },
     ["<S-Tab>"] = { "select_prev", "snippet_backward", "fallback" },
     ["<CR>"] = { "accept", "fallback" },
   },
-  appearance = {
-    nerd_font_variant = "mono",
-  },
   completion = {
     documentation = { auto_show = true, auto_show_delay_ms = 200 },
-    list = {
-      selection = { preselect = false, auto_insert = true },
-    },
+    list = { selection = { preselect = false } },
   },
-  sources = {
-    default = { "lsp", "path", "snippets", "buffer" },
-  },
-  fuzzy = {
-    implementation = "prefer_rust_with_warning",
-  },
-  signature = {
-    enabled = true,
-  },
+  signature = { enabled = true },
 })
 
--- ------------------------------------------------------------------------------
--- 7.4 Formatting (Conform.nvim)
--- ------------------------------------------------------------------------------
--- Conform decouples formatting from slow LSP servers, supports external CLI
--- formatters (stylua, ruff, prettier, gofumpt), and falls back to LSP cleanly.
+-- Formatting
 vim.g.autoformat = true
 
+local prettier = { "prettierd", "prettier", stop_after_first = true }
 require("conform").setup({
   formatters_by_ft = {
     lua = { "stylua" },
-    python = { "ruff_format", "ruff_organize_imports" },
-    go = { "gofumpt", "goimports" },
-    rust = { "rustfmt", lsp_format = "fallback" },
-    javascript = { "prettierd", "prettier", stop_after_first = true },
-    javascriptreact = { "prettierd", "prettier", stop_after_first = true },
-    typescript = { "prettierd", "prettier", stop_after_first = true },
-    typescriptreact = { "prettierd", "prettier", stop_after_first = true },
-    json = { "prettierd", "prettier", stop_after_first = true },
+    python = { "ruff_organize_imports", "ruff_format" },
+    go = { "goimports", "gofumpt" },
+    rust = { "rustfmt" },
+    javascript = prettier,
+    javascriptreact = prettier,
+    typescript = prettier,
+    typescriptreact = prettier,
+    json = prettier,
   },
   default_format_opts = {
     lsp_format = "fallback",
@@ -454,7 +411,7 @@ require("conform").setup({
     if not vim.g.autoformat or vim.b[bufnr].disable_autoformat then
       return
     end
-    return { timeout_ms = 1500, lsp_format = "fallback" }
+    return { timeout_ms = 1500 }
   end,
 })
 
@@ -462,17 +419,10 @@ map({ "n", "x" }, "<leader>cf", function()
   require("conform").format({ async = true })
 end, "Format buffer or selection")
 
--- ==============================================================================
--- 8. LSP Configuration (Neovim 0.11+ Native `vim.lsp.config`)
--- ==============================================================================
-
--- Share capabilities across all LSP servers via the `*` wildcard config instead
--- of duplicating `capabilities = ...` in every server definition.
+-- LSP
 vim.lsp.config("*", {
   capabilities = require("blink.cmp").get_lsp_capabilities(),
 })
-
-vim.lsp.config("ty", {})
 
 vim.lsp.config("gopls", {
   settings = {
@@ -495,46 +445,31 @@ vim.lsp.config("rust_analyzer", {
   },
 })
 
-vim.lsp.config("ts_ls", {})
-
 vim.lsp.enable({ "ty", "gopls", "rust_analyzer", "ts_ls" })
 
 vim.api.nvim_create_autocmd("LspAttach", {
   group = lsp_augroup,
   callback = function(args)
-    local client = vim.lsp.get_client_by_id(args.data.client_id)
-    if not client then
-      return
-    end
-
     local opts = { buffer = args.buf }
 
     -- Use Snacks picker for LSP jumps: jumps immediately when there is a single
     -- target, and opens an interactive preview picker when there are multiple.
     map("n", "gd", function() Snacks.picker.lsp_definitions() end, "Go to definition", opts)
     map("n", "gD", function() Snacks.picker.lsp_declarations() end, "Go to declaration", opts)
-    map("n", "gr", function() Snacks.picker.lsp_references() end, "Find references", opts)
+    map("n", "gr", function() Snacks.picker.lsp_references() end, "Find references", { buffer = args.buf, nowait = true })
+    map("n", "<leader>cl", vim.lsp.codelens.run, "Run CodeLens", opts)
     map("n", "gi", function() Snacks.picker.lsp_implementations() end, "Go to implementation", opts)
     map("n", "gy", function() Snacks.picker.lsp_type_definitions() end, "Go to type definition", opts)
-    map("n", "K", vim.lsp.buf.hover, "Hover documentation", opts)
     map({ "n", "x" }, "<leader>ca", vim.lsp.buf.code_action, "Code action", opts)
     map("n", "<leader>cr", vim.lsp.buf.rename, "Rename symbol", opts)
     map("n", "<leader>cR", function() Snacks.rename.rename_file() end, "Rename current file (LSP)", opts)
     map("n", "]r", function() Snacks.words.jump(vim.v.count1) end, "Next symbol reference", opts)
     map("n", "[r", function() Snacks.words.jump(-vim.v.count1) end, "Previous symbol reference", opts)
-
-    if client:supports_method("textDocument/inlayHint") then
-      Snacks.toggle.inlay_hints():map("<leader>uh")
-    end
   end,
   desc = "Attach buffer-local LSP keymaps",
 })
 
--- ==============================================================================
--- 9. Unified Mnemonic Keymaps (Snacks Picker, Explorer, Terminal & Toggles)
--- ==============================================================================
-
--- Top-Level Quick Access
+-- Snacks keymaps and toggles
 map("n", "<leader><space>", function() Snacks.picker.smart() end, "Smart find files")
 map("n", "<leader>,", function() Snacks.picker.buffers() end, "Switch buffer")
 map("n", "<leader>/", function() Snacks.picker.grep() end, "Live grep workspace")
@@ -593,16 +528,13 @@ Snacks.toggle.option("relativenumber", { name = "Relative Number" }):map("<leade
 Snacks.toggle.diagnostics():map("<leader>ud")
 Snacks.toggle.dim():map("<leader>uD")
 Snacks.toggle.indent():map("<leader>ug")
+Snacks.toggle.inlay_hints():map("<leader>uh")
 Snacks.toggle.scroll():map("<leader>us")
 Snacks.toggle({
   name = "Auto Format on Save",
   get = function() return vim.g.autoformat end,
   set = function(state) vim.g.autoformat = state end,
 }):map("<leader>uf")
-
--- ==============================================================================
--- 10. Machine-Local Overrides
--- ==============================================================================
 
 if vim.fn.filereadable(vim.fn.stdpath("config") .. "/lua/local.lua") == 1 then
   require("local")

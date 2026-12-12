@@ -1,51 +1,26 @@
-# ==============================================================================
-# Plugins & Paths
-# ==============================================================================
+# Environment
+if [[ -x /opt/homebrew/bin/brew && -z $HOMEBREW_PREFIX ]]; then
+  eval "$(/opt/homebrew/bin/brew shellenv zsh)"
+fi
 
-ZSH_PLUGIN_DIR="${ZSH_PLUGIN_DIR:-$HOME/.zsh/plugins}"
-mkdir -p "$ZSH_PLUGIN_DIR"
+typeset -gU path fpath
+path=( $HOME/{.local,.npm,.cargo,go}/bin(N/) $HOME/bin(N/) $path )
+export EDITOR=nvim VISUAL=nvim
+export PAGER='less -RFXM' BAT_PAGER='less -RXF'
+[[ -t 0 ]] && export GPG_TTY=$(tty)
 
-# List of plugins to load
-# Format: "github_user/repo"
-plugins=(
-  "romkatv/powerlevel10k"
-  "zsh-users/zsh-autosuggestions"
-)
+# History and line editing
+HISTFILE="${HISTFILE:-${ZDOTDIR:-$HOME}/.zhistory}"
+HISTSIZE=1100000
+SAVEHIST=1000000
+setopt EXTENDED_HISTORY SHARE_HISTORY HIST_EXPIRE_DUPS_FIRST
+setopt HIST_IGNORE_ALL_DUPS HIST_FIND_NO_DUPS HIST_IGNORE_SPACE HIST_SAVE_NO_DUPS HIST_VERIFY
+setopt COMPLETE_IN_WORD ALWAYS_TO_END PATH_DIRS
+unsetopt FLOW_CONTROL
+bindkey -e
+WORDCHARS='*?_-.[]~&;!#$%^(){}<>'
 
-# Clone plugins if missing and update fpath for completions
-for plugin in $plugins; do
-  plugin_name="${plugin#*/}"
-  plugin_dir="$ZSH_PLUGIN_DIR/$plugin_name"
-
-  if [[ ! -d "$plugin_dir" ]]; then
-    echo "Cloning $plugin..."
-    git clone --depth=1 "https://github.com/$plugin.git" "$plugin_dir"
-  fi
-
-  # Add completions to fpath before compinit
-  if [[ -d "$plugin_dir/src" ]]; then
-    fpath=("$plugin_dir/src" $fpath)
-  fi
-done
-
-# Ensure unique entries in path arrays
-typeset -gU cdpath fpath mailpath path
-
-path=(
-  $HOME/bin
-  $HOME/go/bin
-  $HOME/.cargo/bin
-  $path
-)
-
-export EDITOR="nvim"
-export BAT_PAGER="less -RXF"
-
-# ==============================================================================
-# Completion System
-# ==============================================================================
-
-# Completion Styles
+# Completion
 zstyle ':completion:*:manuals' separate-sections true
 zstyle ':completion:*:default' menu select=2
 zstyle ':completion:*:options' description 'yes'
@@ -60,116 +35,60 @@ zstyle ':completion:*' use-cache true
 zstyle ':completion:*:*:-subscript-:*' tag-order indexes parameters
 zstyle ':completion:*' list-separator '-->'
 
-# Speed up compinit by using a cache file
 autoload -Uz compinit
-for dump in "${ZDOTDIR:-$HOME}/.zcompdump"(N.mh+24); do
-  compinit
-done
-compinit -C
+compinit
 
-# ==============================================================================
-# Shell Options
-# ==============================================================================
-
-bindkey -e
-
-setopt BANG_HIST                 # Treat the '!' character specially during expansion.
-setopt EXTENDED_HISTORY          # Write the history file in the ':start:elapsed;command' format.
-setopt SHARE_HISTORY             # Share history between all sessions.
-setopt HIST_EXPIRE_DUPS_FIRST    # Expire a duplicate event first when trimming history.
-setopt HIST_IGNORE_DUPS          # Do not record an event that was just recorded again.
-setopt HIST_IGNORE_ALL_DUPS      # Delete an old recorded event if a new event is a duplicate.
-setopt HIST_FIND_NO_DUPS         # Do not display a previously found event.
-setopt HIST_IGNORE_SPACE         # Do not record an event starting with a space.
-setopt HIST_SAVE_NO_DUPS         # Do not write a duplicate event to the history file.
-setopt HIST_VERIFY               # Do not execute immediately upon history expansion.
-setopt HIST_BEEP                 # Beep when accessing non-existent history.
-setopt COMPLETE_IN_WORD          # Complete from both ends of a word.
-setopt ALWAYS_TO_END             # Move cursor to the end of a completed word.
-setopt PATH_DIRS                 # Perform path search even on command names with slashes.
-setopt AUTO_MENU                 # Show completion menu on a successive tab press.
-setopt AUTO_LIST                 # Automatically list choices on ambiguous completion.
-setopt AUTO_PARAM_SLASH          # If completed parameter is a directory, add a trailing slash.
-unsetopt MENU_COMPLETE           # Do not autoselect the first completion entry.
-unsetopt FLOW_CONTROL            # Disable start/stop characters in shell editor.
-
-HISTFILE="${HISTFILE:-${ZDOTDIR:-$HOME}/.zhistory}"
-HISTSIZE=1000000
-SAVEHIST=1000000
-
-WORDCHARS='*?_-.[]~&;!#$%^(){}<>'
-
-# ==============================================================================
-# Plugin Loading (Post-Completion)
-# ==============================================================================
-
+# Plugins
+ZSH_PLUGIN_DIR="${ZSH_PLUGIN_DIR:-$HOME/.zsh/plugins}"
+plugins=(romkatv/powerlevel10k zsh-users/zsh-autosuggestions)
 for plugin in $plugins; do
-  plugin_name="${plugin#*/}"
+  plugin_name=${plugin:t}
   plugin_dir="$ZSH_PLUGIN_DIR/$plugin_name"
-
-  # Source the plugin
-  if [[ -f "$plugin_dir/$plugin_name.zsh" ]]; then
-    source "$plugin_dir/$plugin_name.zsh"
-  elif [[ -f "$plugin_dir/$plugin_name.zsh-theme" ]]; then
+  if [[ ! -d $plugin_dir ]]; then
+    git clone --depth=1 "https://github.com/$plugin.git" "$plugin_dir" || continue
+  fi
+  if [[ -f $plugin_dir/$plugin_name.zsh-theme ]]; then
     source "$plugin_dir/$plugin_name.zsh-theme"
-  elif [[ -f "$plugin_dir/$plugin_name.plugin.zsh" ]]; then
-    source "$plugin_dir/$plugin_name.plugin.zsh"
+  else
+    source "$plugin_dir/$plugin_name.zsh"
   fi
 done
+unset plugin plugin_name plugin_dir
 
-function update-zsh-plugins {
-  for plugin_dir in "$ZSH_PLUGIN_DIR"/*(N/); do
-    echo "Updating ${plugin_dir:t}..."
-    git -C "$plugin_dir" pull --rebase
+update-zsh-plugins() {
+  local plugin
+  for plugin in $plugins; do
+    git -C "$ZSH_PLUGIN_DIR/${plugin:t}" pull --ff-only || return 1
   done
 }
 
-# ==============================================================================
-# Aliases & Tools
-# ==============================================================================
-
-alias icat='kitten icat'
-alias ip='ip -c=auto'
-alias v='nvim +FF'
-alias vi='/usr/bin/vim'
-alias vim='nvim'
-alias vimdiff='nvim -d'
-alias docker-rm-dangling='docker rmi $(docker images -f "dangling=true" -q) -f'
-alias kc='kubectl'
+# Aliases
+alias v=nvim vi=/usr/bin/vim vim=nvim vimdiff='nvim -d'
+alias icat='kitten icat' kc=kubectl
 alias cdtmp='cd $(mktemp -d)'
+alias docker-rm-dangling='docker image prune'
 
-# eza (better ls)
 if (( $+commands[eza] )); then
-  alias ls='eza --icons --group-directories-first'
-  alias ll='ls -lh'
-  alias la='ls -a'
-  alias lla='ls -lha'
-  alias lt='ls --tree'
+  alias ls='eza --group-directories-first'
+  alias la='ls -a' lla='ls -lha' lt='ls --tree'
 else
-  alias ls='ls --color=auto'
-  alias ll='ls -lh'
-  alias la='ls -A'
+  alias ls='ls --color=auto' la='ls -A'
+fi
+alias ll='ls -lh'
+
+(( $+commands[ip] )) && alias ip='ip -c=auto'
+if (( $+commands[pacman] )); then
+  alias pacman-list-orphans='pacman -Qtdq'
+  alias pacman-pkg-info='pacman -Q -i'
+  alias pacx='sudo pacman --remove'
+  alias pacX='sudo pacman --remove --nosave --recursive'
 fi
 
-# Pacman aliases
-alias pacman-list-orphans='pacman -Qtdq'
-alias pacman-pkg-info='pacman -Q -i'
-alias pacx='sudo pacman --remove'
-alias pacX='sudo pacman --remove --nosave --recursive'
-
-# Kitty integration
-if [[ "$TERM" == "xterm-kitty" ]]; then
+# Integrations and machine-local overrides
+if [[ $TERM == xterm-kitty && -r ~/.zsh/kitty.zsh ]]; then
   source ~/.zsh/kitty.zsh
 fi
-
-# Private settings
-[[ -s ~/.zsh_private ]] && source ~/.zsh_private
-
-# External tool initializations
-eval "$(zoxide init zsh)"
-eval "$(atuin init zsh --disable-up-arrow)"
-
-# Powerlevel10k configuration
+(( $+commands[zoxide] )) && eval "$(zoxide init zsh)"
+(( $+commands[atuin] )) && eval "$(atuin init zsh --disable-up-arrow)"
 [[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh
-
-
+[[ ! -s ~/.zsh_private ]] || source ~/.zsh_private

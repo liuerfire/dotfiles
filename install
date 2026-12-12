@@ -6,6 +6,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$SCRIPT_DIR"
 
 DIRECTORIES=(
+  "$HOME/.config/fish/functions"
   "$HOME/.config/kitty"
   "$HOME/.config/nvim"
   "$HOME/.zsh/plugins"
@@ -21,6 +22,9 @@ LINK_SPECS=(
   "kitty/kitty.conf:$HOME/.config/kitty/kitty.conf"
   "kitty/theme.conf:$HOME/.config/kitty/theme.conf"
   "zsh/zshrc:$HOME/.zshrc"
+  "zsh/kitty.zsh:$HOME/.zsh/kitty.zsh"
+  "fish/config.fish:$HOME/.config/fish/config.fish"
+  "fish/functions/fish_right_prompt.fish:$HOME/.config/fish/functions/fish_right_prompt.fish"
 )
 
 ensure_dir() {
