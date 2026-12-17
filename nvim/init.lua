@@ -272,6 +272,7 @@ map("t", "<Esc><Esc>", "<C-\\><C-n>", "Exit terminal mode")
 vim.pack.add({
   -- Colorschemes & Icons (recommended by Snacks for Explorer/Picker/Dashboard icons)
   { src = gh("Mofiqul/adwaita.nvim") },
+  { src = gh("kepano/flexoki-neovim") },
   { src = gh("nvim-tree/nvim-web-devicons") },
 
   -- Core Swiss-Army Knife (Picker, Explorer, Notifier, Terminal, Scope, Zen, etc.)
@@ -430,6 +431,7 @@ vim.lsp.config("gopls", {
       gofumpt = true,
       staticcheck = true,
       analyses = {
+        ST1000 = false,
         unusedparams = true,
       },
     },
@@ -445,7 +447,7 @@ vim.lsp.config("rust_analyzer", {
   },
 })
 
-vim.lsp.enable({ "ty", "gopls", "rust_analyzer", "ts_ls" })
+vim.lsp.enable({ "ty", "gopls", "rust_analyzer", "tsc" })
 
 vim.api.nvim_create_autocmd("LspAttach", {
   group = lsp_augroup,

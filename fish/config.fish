@@ -2,7 +2,7 @@
 if test -x /opt/homebrew/bin/brew; and not set -q HOMEBREW_PREFIX
     /opt/homebrew/bin/brew shellenv fish | source
 end
-fish_add_path --path --move $HOME/.local/bin $HOME/.npm/bin $HOME/.cargo/bin $HOME/go/bin $HOME/bin
+fish_add_path --path --move $HOME/.local/bin $HOME/.npm/bin $HOME/.cargo/bin $HOME/go/bin $HOME/bin $HOMEBREW_PREFIX/opt/rustup/bin
 
 set -gx EDITOR nvim
 set -gx VISUAL $EDITOR

@@ -7,6 +7,7 @@ REPO_ROOT="$SCRIPT_DIR"
 
 DIRECTORIES=(
   "$HOME/.config/fish/functions"
+  "$HOME/.config/gitui"
   "$HOME/.config/kitty"
   "$HOME/.config/nvim"
   "$HOME/.zsh/plugins"
@@ -21,6 +22,7 @@ LINK_SPECS=(
   "nvim/init.lua:$HOME/.config/nvim/init.lua"
   "kitty/kitty.conf:$HOME/.config/kitty/kitty.conf"
   "kitty/theme.conf:$HOME/.config/kitty/theme.conf"
+  "gitui/key_bindings.ron:$HOME/.config/gitui/key_bindings.ron"
   "zsh/zshrc:$HOME/.zshrc"
   "zsh/kitty.zsh:$HOME/.zsh/kitty.zsh"
   "fish/config.fish:$HOME/.config/fish/config.fish"

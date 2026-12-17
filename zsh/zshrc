@@ -1,10 +1,17 @@
+# Enable Powerlevel10k instant prompt. Should stay close to the top of ~/.zshrc.
+# Initialization code that may require console input (password prompts, [y/n]
+# confirmations, etc.) must go above this block; everything else may go below.
+if [[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]; then
+  source "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh"
+fi
+
 # Environment
 if [[ -x /opt/homebrew/bin/brew && -z $HOMEBREW_PREFIX ]]; then
   eval "$(/opt/homebrew/bin/brew shellenv zsh)"
 fi
 
 typeset -gU path fpath
-path=( $HOME/{.local,.npm,.cargo,go}/bin(N/) $HOME/bin(N/) $path )
+path=( $HOME/{.local,.npm,.cargo,go}/bin(N/) $HOME/bin(N/) $HOMEBREW_PREFIX/opt/rustup/bin(N/) $path )
 export EDITOR=nvim VISUAL=nvim
 export PAGER='less -RFXM' BAT_PAGER='less -RXF'
 [[ -t 0 ]] && export GPG_TTY=$(tty)
